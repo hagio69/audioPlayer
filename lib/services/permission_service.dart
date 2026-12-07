@@ -53,16 +53,21 @@ class PermissionService {
     return _sdkInt! >= 33;
   }
 
+  /// 알림이 실제로 켜져 있는지.
+  /// Android 13+ : 알림 권한 상태
+  /// Android 12 이하 : 설정 > 애플리케이션 > 앱 > 알림 의 '알림 허용' 스위치 상태
   Future<bool> hasNotificationPermission() async {
-    if (!await _needsNotificationPermission()) return true;
+    if (!Platform.isAndroid) return true;
     return Permission.notification.isGranted;
   }
 
-  /// 허용 상태면 true. 거부되어 있으면 한 번 요청한다.
+  /// 켜져 있으면 true. Android 13+ 에서 꺼져 있으면 한 번 요청한다.
+  /// Android 12 이하는 앱에서 요청할 수 없으므로 false (설정 화면에서 직접 켜야 함).
   Future<bool> ensureNotificationPermission() async {
-    if (!await _needsNotificationPermission()) return true;
+    if (!Platform.isAndroid) return true;
     final status = await Permission.notification.status;
     if (status.isGranted) return true;
+    if (!await _needsNotificationPermission()) return false;
     if (status.isPermanentlyDenied) return false;
     return (await Permission.notification.request()).isGranted;
   }

@@ -40,6 +40,9 @@ class HagioAudioHandler extends BaseAudioHandler with SeekHandler {
   bool _shuffle = false;
 
   bool _handlingCompletion = false;
+
+  /// 마지막으로 재생을 시작한 시각 (블루투스/차량의 '재생' 신호 중복 방지용)
+  DateTime _lastPlayStartedAt = DateTime.fromMillisecondsSinceEpoch(0);
   int _consecutiveErrors = 0;
   int _loadToken = 0;
 
@@ -85,6 +88,7 @@ class HagioAudioHandler extends BaseAudioHandler with SeekHandler {
     _player.playingStream.listen((playing) {
       _broadcastState();
       if (playing) {
+        _lastPlayStartedAt = DateTime.now();
         // 재생이 시작되면 곡 정보를 다시 알려 준다.
         // 차량 헤드유닛은 블루투스(AVRCP)로 '재생 중' 상태와 곡 정보를 받아야
         // 오디오 소스를 휴대폰으로 자동 전환하는 경우가 많다.
@@ -336,6 +340,29 @@ class HagioAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> pause() => _player.pause();
+
+  /// 이어폰·블루투스·차량의 미디어 버튼.
+  /// audio_service 는 '재생(PLAY)' 신호도 '재생/일시정지 토글'로 전달하는데,
+  /// 차량은 오디오 소스를 휴대폰으로 바꿀 때 '재생' 신호를 보낸다.
+  /// 그래서 이미 재생 중이면 그 신호 때문에 오히려 일시정지되는 문제가 있었다.
+  /// → 재생을 시작한 직후(3초 이내)에 들어온 토글은 무시한다.
+  @override
+  Future<void> click([MediaButton button = MediaButton.media]) async {
+    switch (button) {
+      case MediaButton.media:
+        if (_player.playing && _player.processingState != ProcessingState.completed) {
+          final sinceStart = DateTime.now().difference(_lastPlayStartedAt);
+          if (sinceStart < const Duration(seconds: 3)) return;
+          await pause();
+        } else {
+          await play();
+        }
+      case MediaButton.next:
+        await skipToNext();
+      case MediaButton.previous:
+        await skipToPrevious();
+    }
+  }
 
   @override
   Future<void> stop() async {

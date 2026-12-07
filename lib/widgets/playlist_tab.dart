@@ -14,9 +14,12 @@ import 'track_tile.dart';
 /// - 체크박스: 다중 선택 → 선택 곡만으로 재생 큐 구성 (해제 시 전체 목록 기준)
 /// - 길게 누르기: 곡 메뉴(재생 횟수 초기화, 제거 등)
 class PlaylistTab extends StatelessWidget {
-  const PlaylistTab({super.key, required this.index});
+  const PlaylistTab({super.key, required this.index, this.onGoToFiles});
 
   final int index;
+
+  /// '파일 목록으로' 버튼을 눌렀을 때 (파일 목록 탭으로 이동)
+  final VoidCallback? onGoToFiles;
 
   @override
   Widget build(BuildContext context) {
@@ -40,8 +43,7 @@ class PlaylistTab extends StatelessWidget {
                     OutlinedButton.icon(
                       icon: const Icon(Icons.folder_open_rounded),
                       label: const Text('파일 목록으로'),
-                      onPressed: () => DefaultTabController.of(context)
-                          .animateTo(LibraryProvider.playlistCount),
+                      onPressed: onGoToFiles,
                     ),
                     FilledButton.tonalIcon(
                       icon: const Icon(Icons.library_add_rounded),
@@ -92,7 +94,7 @@ Future<void> _showTrackMenu(BuildContext context, int index, Track track) {
   final selected = library.playlistSelection(index).contains(track.path);
   final count = library.playCountOf(track.path);
   final otherIndexes = [
-    for (var i = 0; i < LibraryProvider.playlistCount; i++)
+    for (var i = 0; i < library.playlistCount; i++)
       if (i != index) i,
   ];
 
@@ -225,6 +227,8 @@ class _Toolbar extends StatelessWidget {
               switch (v) {
                 case 'rename':
                   await showRenamePlaylistDialog(context, index);
+                case 'delete':
+                  await confirmDeletePlaylist(context, index);
                 case 'reset_counts':
                   final confirmed = await showConfirmDialog(
                     context,
@@ -260,6 +264,12 @@ class _Toolbar extends StatelessWidget {
                 value: 'clear',
                 enabled: count > 0,
                 child: Text('$name 비우기'),
+              ),
+              const PopupMenuDivider(),
+              PopupMenuItem(
+                value: 'delete',
+                enabled: library.canDeletePlaylist,
+                child: const Text('재생목록 삭제'),
               ),
             ],
           ),

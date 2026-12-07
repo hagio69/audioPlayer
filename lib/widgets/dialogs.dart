@@ -124,8 +124,8 @@ Future<void> showRenamePlaylistDialog(BuildContext context, int index) async {
         maxLength: LibraryProvider.maxNameLength,
         textInputAction: TextInputAction.done,
         decoration: InputDecoration(
-          hintText: LibraryProvider.defaultPlaylistNames[index],
-          helperText: '비워 두면 기본 이름으로 돌아갑니다.',
+          hintText: '재생목록${index + 1}',
+          helperText: '비워 두면 기본 이름으로 바뀝니다.',
         ),
         onSubmitted: (v) => Navigator.pop(ctx, v),
       ),
@@ -174,4 +174,53 @@ Future<void> showBatteryOptimizationDialog(BuildContext context) async {
     ),
   );
   if (ok == true) await permissions.requestIgnoreBatteryOptimizations();
+}
+
+/// 새 재생목록 이름 입력. 취소하면 null.
+Future<String?> showNewPlaylistDialog(BuildContext context) {
+  final library = context.read<LibraryProvider>();
+  final controller = TextEditingController(text: library.suggestedNewName);
+  controller.selection = TextSelection(baseOffset: 0, extentOffset: controller.text.length);
+  return showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('새 재생목록'),
+      content: TextField(
+        controller: controller,
+        autofocus: true,
+        maxLength: LibraryProvider.maxNameLength,
+        textInputAction: TextInputAction.done,
+        decoration: const InputDecoration(hintText: '재생목록 이름'),
+        onSubmitted: (v) => Navigator.pop(ctx, v),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('취소')),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, controller.text),
+          child: const Text('만들기'),
+        ),
+      ],
+    ),
+  );
+}
+
+/// 재생목록 삭제 확인 후 삭제
+Future<void> confirmDeletePlaylist(BuildContext context, int index) async {
+  final library = context.read<LibraryProvider>();
+  if (!library.canDeletePlaylist) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('재생목록은 최소 1개가 있어야 합니다.')),
+    );
+    return;
+  }
+  final name = library.playlistName(index);
+  final count = library.playlistTracks(index).length;
+  final ok = await showConfirmDialog(
+    context,
+    title: '재생목록 삭제',
+    message: '"$name"($count곡)을 삭제할까요?\n음악 파일은 지워지지 않습니다.',
+    confirmLabel: '삭제',
+    destructive: true,
+  );
+  if (ok) library.deletePlaylist(index);
 }

@@ -42,6 +42,8 @@ class StorageService {
   static const _kLastPosition = 'last_position_ms';
   static const _kLastSource = 'last_source';
   static const _kBatteryPrompted = 'battery_prompted';
+  static const _kResumePoints = 'resume_points_v1';
+  static const _kSwitchOnTab = 'switch_on_tab';
 
   /// 앱 Documents 폴더 (iOS: 파일 앱에서 보이는 앱 폴더)
   String get documentsDir => _docsDir;
@@ -86,9 +88,10 @@ class StorageService {
 
   // ───────────────────────── 재생목록 (여러 개) ─────────────────────────
 
-  /// [defaultNames.length] 개의 재생목록을 불러온다.
-  /// 이전 버전(재생목록 1개)의 데이터가 있으면 첫 번째 재생목록으로 옮긴다.
-  List<Playlist> loadPlaylists(List<String> defaultNames) {
+  /// 저장된 재생목록을 모두 불러온다. 하나도 없으면 빈 재생목록 1개를 만든다.
+  /// 이전 버전(재생목록 1개, playlist_v1)의 데이터가 있으면 첫 재생목록으로 옮긴다.
+  /// id 가 없던 예전 데이터는 순서 번호('0', '1', ...)를 id 로 쓴다.
+  List<Playlist> loadPlaylists() {
     final result = <Playlist>[];
     final raw = _prefs.getString(_kPlaylists);
 
@@ -97,9 +100,11 @@ class StorageService {
         final list = jsonDecode(raw) as List<dynamic>;
         for (final e in list) {
           final map = Map<String, dynamic>.from(e as Map);
+          final index = result.length;
           final name = (map['name'] as String?)?.trim() ?? '';
           result.add(Playlist(
-            name: name.isEmpty ? defaultNames[result.length % defaultNames.length] : name,
+            id: (map['id'] as String?) ?? '$index',
+            name: name.isEmpty ? '재생목록${index + 1}' : name,
             tracks: _decodeTracks(map['tracks'] as List<dynamic>? ?? const []),
             sort: SortOption.decode(map['sort'] as String?),
           ));
@@ -114,7 +119,8 @@ class StorageService {
       if (legacyRaw != null) {
         try {
           result.add(Playlist(
-            name: defaultNames.first,
+            id: '0',
+            name: '재생목록1',
             tracks: _decodeTracks(jsonDecode(legacyRaw) as List<dynamic>),
             sort: SortOption.decode(_prefs.getString(_kLegacyPlaylistSort)),
           ));
@@ -122,15 +128,14 @@ class StorageService {
       }
     }
 
-    while (result.length < defaultNames.length) {
-      result.add(Playlist(name: defaultNames[result.length]));
-    }
-    return result.take(defaultNames.length).toList();
+    if (result.isEmpty) result.add(Playlist(id: '0', name: '재생목록1'));
+    return result;
   }
 
   Future<void> savePlaylists(List<Playlist> playlists) {
     final data = playlists
         .map((pl) => {
+              'id': pl.id,
               'name': pl.name,
               'sort': pl.sort.encode(),
               'tracks': _encodeTracks(pl.tracks),
@@ -219,6 +224,60 @@ class StorageService {
     await _prefs.setInt(_kLastPosition, position.inMilliseconds);
     await _prefs.setString(_kLastSource, source);
   }
+
+  // ───────────────────────── 목록별 이어 듣기 ─────────────────────────
+  // key: 'playlist:<id>' 또는 'folder'
+
+  Map<String, ResumePoint> _resumeCache = {};
+  bool _resumeLoaded = false;
+
+  Map<String, ResumePoint> _loadResumeMap() {
+    if (_resumeLoaded) return _resumeCache;
+    _resumeLoaded = true;
+    final raw = _prefs.getString(_kResumePoints);
+    if (raw == null) return _resumeCache;
+    try {
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      _resumeCache = map.map((k, v) {
+        final m = Map<String, dynamic>.from(v as Map);
+        return MapEntry(
+          k,
+          ResumePoint(
+            path: decodePath(m['path'] as String),
+            position: Duration(milliseconds: (m['ms'] as num?)?.toInt() ?? 0),
+          ),
+        );
+      });
+    } catch (_) {
+      _resumeCache = {};
+    }
+    return _resumeCache;
+  }
+
+  Future<void> _saveResumeMap() {
+    final data = _resumeCache.map((k, v) => MapEntry(k, {
+          'path': encodePath(v.path),
+          'ms': v.position.inMilliseconds,
+        }));
+    return _prefs.setString(_kResumePoints, jsonEncode(data));
+  }
+
+  ResumePoint? loadResumePoint(String key) => _loadResumeMap()[key];
+
+  Future<void> saveResumePoint(String key, String path, Duration position) {
+    _loadResumeMap()[key] = ResumePoint(path: path, position: position);
+    return _saveResumeMap();
+  }
+
+  Future<void> removeResumePoint(String key) {
+    _loadResumeMap().remove(key);
+    return _saveResumeMap();
+  }
+
+  /// 탭(목록)을 바꾸면 그 목록의 마지막 곡·위치로 재생을 전환할지
+  bool get switchOnTab => _prefs.getBool(_kSwitchOnTab) ?? true;
+
+  Future<void> setSwitchOnTab(bool value) => _prefs.setBool(_kSwitchOnTab, value);
 
   // ───────────────────────── 기타 ─────────────────────────
 

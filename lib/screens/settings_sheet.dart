@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -81,6 +82,14 @@ class _SettingsContent extends StatelessWidget {
           subtitle: const Text('선택된 곡이 있으면 선택 곡 안에서만 섞습니다.'),
           value: player.shuffle,
           onChanged: player.setShuffle,
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('목록을 바꾸면 그 목록에서 이어 듣기'),
+          subtitle: const Text('재생목록·파일 목록 탭을 바꾸면 그 목록에서 마지막으로 듣던 곡의 '
+              '마지막 위치로 전환합니다. 끄면 탭을 바꿔도 지금 곡이 계속 재생됩니다.'),
+          value: player.switchOnTab,
+          onChanged: player.setSwitchOnTab,
         ),
         const Divider(),
 
@@ -257,7 +266,7 @@ class _SystemStatusSectionState extends State<_SystemStatusSection>
           title: '알림 권한',
           ok: _notificationOk,
           okText: '허용됨 · 알림창/잠금화면에 재생 컨트롤 표시',
-          badText: '꺼짐 · 잠금화면 컨트롤과 차량 연동이 동작하지 않습니다. 눌러서 허용하세요.',
+          badText: '꺼짐 · 잠금화면 컨트롤과 차량 연동이 동작하지 않습니다. 눌러서 앱 설정 > 알림에서 켜세요.',
           onTap: _fixNotification,
         ),
         _StatusTile(
@@ -268,10 +277,18 @@ class _SystemStatusSectionState extends State<_SystemStatusSection>
           badText: '적용 중 · 화면을 끈 채 오래 재생하면 멈출 수 있습니다. 눌러서 제외하세요.',
           onTap: _fixBattery,
         ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.settings_applications_outlined),
+          title: const Text('앱 알림 설정 열기'),
+          subtitle: const Text('알림 > "hagio 오디오 재생" 항목이 켜져 있는지 확인하세요.'),
+          onTap: () => context.read<LibraryProvider>().openAppSettings(),
+        ),
+        const _PlaybackDiagnostics(),
         const Padding(
           padding: EdgeInsets.only(top: 4, bottom: 8),
           child: Text(
-            '두 항목이 모두 정상인데도 잠금화면에 컨트롤이 안 보이면, 휴대폰 설정 > 잠금화면 > 알림에서 '
+            '모두 정상인데도 잠금화면에 컨트롤이 안 보이면, 휴대폰 설정 > 잠금화면 > 알림에서 '
             '"알림 내용 표시"가 켜져 있는지 확인하세요.',
             style: TextStyle(fontSize: 12),
           ),
@@ -314,6 +331,36 @@ class _StatusTile extends StatelessWidget {
               color: state ? Colors.greenAccent.shade400 : cs.error,
             ),
       onTap: state == true ? null : onTap,
+    );
+  }
+}
+
+/// 진단: 앱이 시스템(알림·잠금화면·차량)에 보내는 재생 상태를 그대로 보여준다.
+/// 여기서 "재생 중 · ready" 인데 알림이 안 뜨면 휴대폰 설정 쪽 문제,
+/// 여기부터 이상하면 앱 쪽 문제로 구분할 수 있다.
+class _PlaybackDiagnostics extends StatelessWidget {
+  const _PlaybackDiagnostics();
+
+  @override
+  Widget build(BuildContext context) {
+    final handler = context.read<PlayerProvider>().handler;
+    final style = Theme.of(context).textTheme.bodySmall;
+    return StreamBuilder<PlaybackState>(
+      stream: handler.playbackState,
+      builder: (context, snap) {
+        final st = snap.data;
+        final item = handler.mediaItem.valueOrNull;
+        final text = st == null
+            ? '상태 정보 없음'
+            : '${st.playing ? '재생 중' : '정지/일시정지'} · ${st.processingState.name}'
+                '\n곡 정보: ${item?.title ?? '(없음)'}';
+        return ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.monitor_heart_outlined),
+          title: const Text('시스템에 보내는 재생 상태 (진단용)'),
+          subtitle: Text(text, style: style),
+        );
+      },
     );
   }
 }

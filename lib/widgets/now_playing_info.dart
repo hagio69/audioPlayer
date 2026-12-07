@@ -14,18 +14,17 @@ class NowPlayingInfo extends StatelessWidget {
     final track = context.select<PlayerProvider, Track?>((p) => p.currentTrack);
     final source = context.select<PlayerProvider, QueueSource>((p) => p.source);
     final queueLength = context.select<PlayerProvider, int>((p) => p.queueLength);
-    final playlistIndex = context.select<PlayerProvider, int>((p) => p.playlistIndex);
-    final playlistName =
-        context.select<LibraryProvider, String>((l) => l.playlistName(playlistIndex));
-    final selectionCount = context
-        .select<LibraryProvider, int>((l) => l.playlistSelection(playlistIndex).length);
+    final sourceName = context.select<PlayerProvider, String?>((p) => p.sourceName);
+    final selectionCount = context.select<PlayerProvider, int>((p) => p.selectionCount);
+    // 재생목록 선택/이름 변경 시에도 다시 그리기
+    context.select<LibraryProvider, int>((l) => l.playlistCount);
     final selectionQueue = source == QueueSource.playlist && selectionCount > 0;
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
 
     final queueLabel = switch (source) {
-      QueueSource.playlist when selectionCount > 0 => '$playlistName · 선택 $selectionCount곡',
-      QueueSource.playlist => '$playlistName · $queueLength곡',
+      QueueSource.playlist when selectionCount > 0 => '${sourceName ?? ''} · 선택 $selectionCount곡',
+      QueueSource.playlist => '${sourceName ?? ''} · $queueLength곡',
       QueueSource.folder => '파일 목록 · $queueLength곡',
       QueueSource.none => null,
     };

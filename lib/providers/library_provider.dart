@@ -22,7 +22,8 @@ enum FolderPickResult {
   failed,
 }
 
-/// 파일 목록(폴더 스캔 결과), 재생목록 2개, 선택 상태, 정렬, 재생 횟수를 관리.
+/// 파일 목록(폴더 스캔 결과), 재생목록(여러 개, 추가/삭제 가능), 선택 상태, 정렬, 재생 횟수를 관리.
+/// 위젯은 탭 순서(index)로, 재생 기록은 재생목록 고유 id 로 재생목록을 가리킨다.
 class LibraryProvider extends ChangeNotifier {
   LibraryProvider({
     required this.storage,
@@ -33,23 +34,19 @@ class LibraryProvider extends ChangeNotifier {
         metadata = metadata ?? MetadataService(),
         permissions = permissions ?? PermissionService();
 
-  /// 재생목록 개수와 기본 이름
-  static const List<String> defaultPlaylistNames = ['재생목록1', '재생목록2'];
-  static int get playlistCount => defaultPlaylistNames.length;
   static const int maxNameLength = 20;
+  static const int maxPlaylists = 20;
 
   final StorageService storage;
   final FileScanService scanner;
   final MetadataService metadata;
   final PermissionService permissions;
 
-  // ── 재생목록 ──
-  List<Playlist> _playlists = [
-    for (final n in defaultPlaylistNames) Playlist(name: n),
-  ];
-  final List<Set<String>> _selections = [for (final _ in defaultPlaylistNames) <String>{}];
-  final List<List<Track>?> _sortedCache = List.filled(defaultPlaylistNames.length, null);
-  final List<Set<String>?> _pathCache = List.filled(defaultPlaylistNames.length, null);
+  // ── 재생목록 ── (선택/캐시는 재생목록 id 로 관리)
+  List<Playlist> _playlists = [Playlist(id: '0', name: '재생목록1')];
+  final Map<String, Set<String>> _selections = {};
+  final Map<String, List<Track>> _sortedCache = {};
+  final Map<String, Set<String>> _pathCache = {};
 
   // ── 파일 목록 ──
   List<Track> _folderTracks = [];
@@ -85,25 +82,42 @@ class LibraryProvider extends ChangeNotifier {
   /// 사용자 안내 메시지 (SnackBar)
   Stream<String> get messageStream => _messageCtrl.stream;
 
-  // 재생목록 (index: 0, 1)
+  // 재생목록 (index: 탭 순서 0, 1, 2, ...)
+  int get playlistCount => _playlists.length;
+  bool get canAddPlaylist => _playlists.length < maxPlaylists;
+  bool get canDeletePlaylist => _playlists.length > 1;
+
+  String playlistIdAt(int i) => _playlists[i].id;
+
+  /// id 로 탭 순서 찾기. 없으면 -1 (삭제된 재생목록)
+  int indexOfPlaylist(String? id) =>
+      id == null ? -1 : _playlists.indexWhere((pl) => pl.id == id);
+
   String playlistName(int i) => _playlists[i].name;
   List<String> get playlistNames => _playlists.map((pl) => pl.name).toList();
   List<Track> playlistTracks(int i) => List.unmodifiable(_playlists[i].tracks);
   SortOption playlistSort(int i) => _playlists[i].sort;
 
-  List<Track> sortedPlaylist(int i) =>
-      _sortedCache[i] ??= List.unmodifiable(_playlists[i].sort.apply(_playlists[i].tracks));
+  Set<String> _sel(int i) => _selections.putIfAbsent(_playlists[i].id, () => <String>{});
 
-  Set<String> playlistSelection(int i) => UnmodifiableSetView(_selections[i]);
-  bool hasPlaylistSelection(int i) => _selections[i].isNotEmpty;
+  List<Track> sortedPlaylist(int i) {
+    final pl = _playlists[i];
+    return _sortedCache[pl.id] ??= List.unmodifiable(pl.sort.apply(pl.tracks));
+  }
+
+  Set<String> playlistSelection(int i) => UnmodifiableSetView(_sel(i));
+  bool hasPlaylistSelection(int i) => _sel(i).isNotEmpty;
 
   /// 선택된 곡 (현재 정렬 순서 유지)
-  List<Track> selectedPlaylistTracks(int i) => sortedPlaylist(i)
-      .where((t) => _selections[i].contains(t.path))
-      .toList(growable: false);
+  List<Track> selectedPlaylistTracks(int i) {
+    final sel = _sel(i);
+    return sortedPlaylist(i).where((t) => sel.contains(t.path)).toList(growable: false);
+  }
 
-  bool isInPlaylist(int i, String path) =>
-      (_pathCache[i] ??= _playlists[i].tracks.map((t) => t.path).toSet()).contains(path);
+  bool isInPlaylist(int i, String path) {
+    final pl = _playlists[i];
+    return (_pathCache[pl.id] ??= pl.tracks.map((t) => t.path).toSet()).contains(path);
+  }
 
   /// 이 곡이 들어 있는 재생목록 번호들
   List<int> playlistsContaining(String path) => [
@@ -127,8 +141,9 @@ class LibraryProvider extends ChangeNotifier {
   int playCountOf(String path) => _playCounts[path] ?? 0;
 
   void _invalidatePlaylist(int i) {
-    _sortedCache[i] = null;
-    _pathCache[i] = null;
+    final id = _playlists[i].id;
+    _sortedCache.remove(id);
+    _pathCache.remove(id);
   }
 
   void _invalidateFolder() => _sortedFolderCache = null;
@@ -140,7 +155,7 @@ class LibraryProvider extends ChangeNotifier {
   Future<void> init() async {
     _folderSort = storage.loadFolderSort();
     _playCounts = storage.loadPlayCounts();
-    _playlists = storage.loadPlaylists(defaultPlaylistNames);
+    _playlists = storage.loadPlaylists();
 
     // 사라진 파일 정리
     var removed = 0;
@@ -178,11 +193,48 @@ class LibraryProvider extends ChangeNotifier {
     }
   }
 
-  // ───────────────────────── 재생목록 이름 ─────────────────────────
+  // ───────────────────────── 재생목록 추가 / 삭제 / 이름 ─────────────────────────
+
+  /// 아직 쓰지 않은 '재생목록N' 이름
+  String _nextDefaultName() {
+    final used = _playlists.map((pl) => pl.name).toSet();
+    var n = _playlists.length + 1;
+    while (used.contains('재생목록$n')) {
+      n++;
+    }
+    return '재생목록$n';
+  }
+
+  String get suggestedNewName => _nextDefaultName();
+
+  /// 새 재생목록을 맨 뒤에 추가하고 그 탭 번호를 반환. 최대 개수면 -1.
+  int addPlaylist([String? name]) {
+    if (!canAddPlaylist) return -1;
+    var trimmed = (name ?? '').trim();
+    if (trimmed.isEmpty) trimmed = _nextDefaultName();
+    if (trimmed.length > maxNameLength) trimmed = trimmed.substring(0, maxNameLength);
+    _playlists.add(Playlist(id: Playlist.newId(), name: trimmed));
+    _savePlaylists();
+    notifyListeners();
+    return _playlists.length - 1;
+  }
+
+  /// 재생목록 삭제 (파일은 지우지 않음). 마지막 1개는 삭제할 수 없음.
+  bool deletePlaylist(int i) {
+    if (!canDeletePlaylist || i < 0 || i >= _playlists.length) return false;
+    final removed = _playlists.removeAt(i);
+    _selections.remove(removed.id);
+    _sortedCache.remove(removed.id);
+    _pathCache.remove(removed.id);
+    storage.removeResumePoint('playlist:${removed.id}');
+    _savePlaylists();
+    notifyListeners();
+    return true;
+  }
 
   void renamePlaylist(int i, String name) {
     var trimmed = name.trim();
-    if (trimmed.isEmpty) trimmed = defaultPlaylistNames[i];
+    if (trimmed.isEmpty) trimmed = '재생목록${i + 1}';
     if (trimmed.length > maxNameLength) trimmed = trimmed.substring(0, maxNameLength);
     if (trimmed == _playlists[i].name) return;
     _playlists[i].name = trimmed;
@@ -363,18 +415,18 @@ class LibraryProvider extends ChangeNotifier {
     final set = paths.toSet();
     if (set.isEmpty) return;
     _playlists[i].tracks.removeWhere((t) => set.contains(t.path));
-    _selections[i].removeAll(set);
+    _sel(i).removeAll(set);
     _invalidatePlaylist(i);
     _savePlaylists();
     notifyListeners();
   }
 
   void removeSelectedFromPlaylist(int i) =>
-      removeFromPlaylist(i, Set.of(_selections[i]));
+      removeFromPlaylist(i, Set.of(_sel(i)));
 
   void clearPlaylist(int i) {
     _playlists[i].tracks.clear();
-    _selections[i].clear();
+    _sel(i).clear();
     _invalidatePlaylist(i);
     _savePlaylists();
     notifyListeners();
@@ -383,20 +435,22 @@ class LibraryProvider extends ChangeNotifier {
   // ───────────────────────── 선택 ─────────────────────────
 
   void togglePlaylistSelection(int i, String path) {
-    if (!_selections[i].remove(path)) _selections[i].add(path);
+    final sel = _sel(i);
+    if (!sel.remove(path)) sel.add(path);
     notifyListeners();
   }
 
   void selectAllPlaylist(int i) {
-    _selections[i]
+    _sel(i)
       ..clear()
       ..addAll(_playlists[i].tracks.map((t) => t.path));
     notifyListeners();
   }
 
   void clearPlaylistSelection(int i) {
-    if (_selections[i].isEmpty) return;
-    _selections[i].clear();
+    final sel = _sel(i);
+    if (sel.isEmpty) return;
+    sel.clear();
     notifyListeners();
   }
 

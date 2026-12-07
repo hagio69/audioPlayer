@@ -287,13 +287,36 @@ class _AddToPlaylistBar extends StatelessWidget {
             ),
             PopupMenuButton<int>(
               tooltip: '재생목록에 추가',
-              onSelected: (i) => _add(context, i),
+              onSelected: (i) async {
+                if (i == -1) {
+                  // 새 재생목록을 만들어 추가
+                  final name = await showNewPlaylistDialog(context);
+                  if (name == null || !context.mounted) return;
+                  final index = library.addPlaylist(name);
+                  if (index >= 0) await _add(context, index);
+                } else {
+                  await _add(context, i);
+                }
+              },
               itemBuilder: (_) => [
-                for (var i = 0; i < LibraryProvider.playlistCount; i++)
+                for (var i = 0; i < library.playlistCount; i++)
                   PopupMenuItem<int>(
                     value: i,
                     child: Text('${library.playlistName(i)}에 추가'),
                   ),
+                if (library.canAddPlaylist) ...[
+                  const PopupMenuDivider(),
+                  const PopupMenuItem<int>(
+                    value: -1,
+                    child: Row(
+                      children: [
+                        Icon(Icons.add_rounded, size: 18),
+                        SizedBox(width: 6),
+                        Text('새 재생목록 만들어 추가'),
+                      ],
+                    ),
+                  ),
+                ],
               ],
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
