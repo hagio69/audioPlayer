@@ -7,6 +7,7 @@ import '../providers/player_provider.dart';
 import 'dialogs.dart';
 import 'empty_state.dart';
 import 'sort_menu_button.dart';
+import 'track_list_view.dart';
 import 'track_tile.dart';
 
 /// 재생목록 탭 ([index]: 0 = 재생목록1, 1 = 재생목록2)
@@ -52,9 +53,9 @@ class PlaylistTab extends StatelessWidget {
                     ),
                   ],
                 )
-              : ListView.builder(
-                  padding: const EdgeInsets.only(bottom: 16),
-                  itemCount: tracks.length,
+              : TrackListView(
+                  tracks: tracks,
+                  currentPath: currentPath,
                   itemBuilder: (context, i) {
                     final t = tracks[i];
                     return TrackTile(

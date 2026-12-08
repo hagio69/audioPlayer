@@ -8,6 +8,7 @@ import '../providers/player_provider.dart';
 import 'dialogs.dart';
 import 'empty_state.dart';
 import 'sort_menu_button.dart';
+import 'track_list_view.dart';
 import 'track_tile.dart';
 
 /// '파일 목록' 탭
@@ -68,9 +69,9 @@ class FileListTab extends StatelessWidget {
         ],
       );
     } else {
-      body = ListView.builder(
-        padding: const EdgeInsets.only(bottom: 16),
-        itemCount: tracks.length,
+      body = TrackListView(
+        tracks: tracks,
+        currentPath: currentPath,
         itemBuilder: (context, i) {
           final t = tracks[i];
           return TrackTile(

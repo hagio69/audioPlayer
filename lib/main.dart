@@ -22,8 +22,10 @@ Future<void> main() async {
   final handler = await AudioService.init<HagioAudioHandler>(
     builder: HagioAudioHandler.new,
     config: const AudioServiceConfig(
-      androidNotificationChannelId: 'com.hagio.hagio_audio_player.channel.audio',
-      androidNotificationChannelName: 'hagio 오디오 재생',
+      // android/app/src/main/kotlin/.../MainActivity.kt 의 PLAYBACK_CHANNEL_ID 와 같아야 함
+      // (MainActivity 가 이 채널을 '중요도 기본 + 무음'으로 미리 만들어 잠금화면에 표시되게 함)
+      androidNotificationChannelId: 'com.hagio.hagio_audio_player.channel.playback',
+      androidNotificationChannelName: 'hagio 재생 컨트롤',
       androidNotificationOngoing: true,
       androidStopForegroundOnPause: true,
       // 상태 표시줄 아이콘 (android/app/src/main/res/drawable/ic_stat_music.xml)
